@@ -50,8 +50,19 @@ python -m db.import_json
 ## Связи
 `Transaction.category` → `Category` (`on_delete=PROTECT`, `related_name="transactions"`).
 
+## Административная панель (ПР10)
+- Настроены `CategoryAdmin` и `TransactionAdmin` с `list_display`, `list_filter`, `search_fields`, `list_editable`, `readonly_fields`, `date_hierarchy`.
+- Для категорий добавлен `TransactionInline` — транзакции видны в карточке категории.
+- Добавлены массовые действия (`mark_description_empty`).
+
+## Анализ SQL
+- Подключён `django-debug-toolbar`.
+- `select_related("category")` в view-функциях — устранена проблема N+1.
+ы
 ## Запуск
 ```bash
 pip install -r requirements.txt
 python manage.py migrate
 python manage.py runserver
+
+
