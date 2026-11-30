@@ -26,6 +26,12 @@ class Transaction(models.Model):
     description = models.CharField(
         max_length=200, blank=True, verbose_name="Описание"
     )
+    receipt = models.ImageField(
+        upload_to="receipts/%Y/%m/%d/",
+        blank=True,
+        null=True,
+        verbose_name="Чек (изображение)",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
