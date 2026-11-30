@@ -17,3 +17,14 @@ body {
     height: auto;
     margin: 1rem;
 }
+
+.btn-pink {
+    background-color: #e83e8c;
+    border-color: #e83e8c;
+    color: #fff;
+}
+.btn-pink:hover {
+    background-color: #c2185b;
+    border-color: #c2185b;
+    color: #fff;
+}
