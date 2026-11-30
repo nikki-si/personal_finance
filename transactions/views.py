@@ -1,6 +1,9 @@
 from django.core.paginator import Paginator
 from django.db.models import Sum, Count, Avg, Max, Min, Q
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect
+
+from .forms import TransactionForm
 
 from .models import Category, Transaction
 
@@ -133,4 +136,47 @@ def expensive_categories(request):
         request,
         "stats/expensive_categories.html",
         {"categories": categories},
+    )
+
+
+def transaction_create(request):
+    if request.method == "POST":
+        form = TransactionForm(request.POST, request.FILES)
+        if form.is_valid():
+            form.save()
+            return redirect("transactions:list")
+    else:
+        form = TransactionForm()
+    return render(
+        request,
+        "transactions/transaction_form.html",
+        {"form": form, "title": "Новая транзакция"},
+    )
+
+
+def transaction_update(request, pk):
+    transaction = get_object_or_404(Transaction, pk=pk)
+    if request.method == "POST":
+        form = TransactionForm(request.POST, request.FILES, instance=transaction)
+        if form.is_valid():
+            form.save()
+            return redirect("transactions:detail", pk=transaction.pk)
+    else:
+        form = TransactionForm(instance=transaction)
+    return render(
+        request,
+        "transactions/transaction_form.html",
+        {"form": form, "title": f"Редактирование #{transaction.pk}"},
+    )
+
+
+def transaction_delete(request, pk):
+    transaction = get_object_or_404(Transaction, pk=pk)
+    if request.method == "POST":
+        transaction.delete()
+        return redirect("transactions:list")
+    return render(
+        request,
+        "transactions/transaction_confirm_delete.html",
+        {"transaction": transaction},
     )
