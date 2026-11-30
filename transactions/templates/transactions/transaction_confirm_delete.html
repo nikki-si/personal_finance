@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}Удаление транзакции{% endblock %}
+
+{% block content %}
+<h1>Удалить транзакцию №{{ transaction.pk }}?</h1>
+
+<div class="card mb-3">
+    <div class="card-body">
+        <p><strong>Сумма:</strong> {{ transaction.amount }} руб.</p>
+        <p><strong>Категория:</strong> {{ transaction.category.name }}</p>
+        <p><strong>Описание:</strong> {{ transaction.description|default:"—" }}</p>
+    </div>
+</div>
+
+<form method="post">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-danger">Удалить</button>
+    <a href="{% url 'transactions:detail' transaction.pk %}" class="btn btn-secondary">Отмена</a>
+</form>
+{% endblock %}
