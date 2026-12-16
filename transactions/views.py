@@ -1,7 +1,11 @@
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Avg, Count, Max, Min, Q, Sum
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse, reverse_lazy
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_safe
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from finance_site.mixins import DataMixin
@@ -10,7 +14,12 @@ from .forms import TransactionFilterForm, TransactionForm
 from .models import Category, Transaction
 
 
-class TransactionListView(DataMixin, ListView):
+class OwnedTransactionsMixin(LoginRequiredMixin):
+    def get_queryset(self):
+        return super().get_queryset().active().for_owner(self.request.user)
+
+
+class TransactionListView(DataMixin, OwnedTransactionsMixin, ListView):
     model = Transaction
     title_page = "Транзакции"
     paginate_by = DataMixin.paginate_by
@@ -24,7 +33,7 @@ class TransactionListView(DataMixin, ListView):
         self.filters = TransactionFilterForm(self.request.GET)
         self.filters.is_valid()
         filters = self.filters.cleaned_data
-        queryset = Transaction.objects.active().select_related("category")
+        queryset = super().get_queryset().select_related("category")
 
         if query := filters.get("q"):
             queryset = queryset.filter(
@@ -52,23 +61,27 @@ class TransactionListView(DataMixin, ListView):
         return context
 
 
-class TransactionDetailView(DataMixin, DetailView):
-    queryset = Transaction.objects.active().select_related("category")
+class TransactionDetailView(DataMixin, OwnedTransactionsMixin, DetailView):
+    queryset = Transaction.objects.select_related("category")
     title_page = "Транзакция"
 
     def get_title(self):
         return f"{self.title_page} №{self.object.pk}"
 
 
-class TransactionCreateView(DataMixin, CreateView):
+class TransactionCreateView(DataMixin, LoginRequiredMixin, CreateView):
     form_class = TransactionForm
     template_name = "transactions/transaction_form.html"
     title_page = "Новая транзакция"
     success_url = reverse_lazy("transactions:list")
 
+    def form_valid(self, form):
+        form.instance.owner = self.request.user
+        return super().form_valid(form)
 
-class TransactionUpdateView(DataMixin, UpdateView):
-    queryset = Transaction.objects.active()
+
+class TransactionUpdateView(DataMixin, OwnedTransactionsMixin, UpdateView):
+    model = Transaction
     form_class = TransactionForm
     template_name = "transactions/transaction_form.html"
     title_page = "Редактирование транзакции"
@@ -80,9 +93,10 @@ class TransactionUpdateView(DataMixin, UpdateView):
         return reverse("transactions:detail", args=[self.object.pk])
 
 
+@login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def transaction_delete(request, pk):
-    transaction = get_object_or_404(Transaction.objects.active(), pk=pk)
+    transaction = get_object_or_404(Transaction.objects.active().for_owner(request.user), pk=pk)
     if request.method == "POST":
         transaction.archive()
         return redirect("transactions:list")
@@ -93,12 +107,27 @@ def transaction_delete(request, pk):
     )
 
 
+@never_cache
+@login_required
+@require_safe
+def transaction_receipt(request, receipt_path):
+    queryset = Transaction.objects.active().for_owner(request.user)
+    transaction = queryset.filter(receipt=receipt_path).first()
+    if transaction is None:
+        raise Http404
+    try:
+        receipt = transaction.receipt.open("rb")
+    except FileNotFoundError as error:
+        raise Http404 from error
+    return FileResponse(receipt)
+
+
 def transaction_by_category(request):
     category_name = request.GET.get("category", "").strip()
     transactions = Transaction.objects.none()
     if category_name:
         transactions = (
-            Transaction.objects.active().select_related("category")
+            Transaction.objects.active().for_owner(request.user).select_related("category")
             .filter(category__name__iexact=category_name)
             .order_by("-amount")
         )
@@ -120,7 +149,7 @@ def transaction_over(request):
             error = "Введите корректное число."
         else:
             transactions = (
-                Transaction.objects.active().select_related("category")
+                Transaction.objects.active().for_owner(request.user).select_related("category")
                 .filter(amount__gt=amount_value)
                 .order_by("-amount")
             )
@@ -133,7 +162,7 @@ def transaction_over(request):
 
 def transaction_top(request):
     transactions = (
-        Transaction.objects.active().select_related("category")
+        Transaction.objects.active().for_owner(request.user).select_related("category")
         .order_by("-amount")[:5]
     )
     return render(
@@ -142,18 +171,14 @@ def transaction_top(request):
 
 
 def statistics_view(request):
-    summary = Transaction.objects.active().aggregate(
+    summary = Transaction.objects.active().for_owner(request.user).aggregate(
         total_count=Count("id"),
         total_amount=Sum("amount"),
         avg_amount=Avg("amount"),
         min_amount=Min("amount"),
         max_amount=Max("amount"),
     )
-    # Суммы по категориям через annotate
-    categories = Category.objects.annotate(
-        total=Sum("transactions__amount", filter=Q(transactions__is_archived=False)),
-        count=Count("transactions", filter=Q(transactions__is_archived=False)),
-    ).order_by("-total")
+    categories = category_totals(request.user)
 
     return render(
         request,
@@ -162,14 +187,20 @@ def statistics_view(request):
     )
 
 
+def category_totals(user):
+    if not user.is_authenticated:
+        return Category.objects.none()
+    return Category.objects.filter(
+        transactions__owner=user,
+        transactions__is_archived=False,
+    ).annotate(
+        total=Sum("transactions__amount"),
+        count=Count("transactions"),
+    ).order_by("-total", "pk")
+
+
 def expensive_categories(request):
-    categories = (
-        Category.objects.annotate(
-            total=Sum("transactions__amount", filter=Q(transactions__is_archived=False))
-        )
-        .filter(total__gt=500)
-        .order_by("-total")
-    )
+    categories = category_totals(request.user).filter(total__gt=500)
     return render(
         request,
         "stats/expensive_categories.html",

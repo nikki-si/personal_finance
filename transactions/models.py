@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -19,6 +20,11 @@ class TransactionQuerySet(models.QuerySet):
 
     def archived(self):
         return self.filter(is_archived=True)
+
+    def for_owner(self, user):
+        if not user.is_authenticated:
+            return self.none()
+        return self.filter(owner=user)
 
     def created_on(self, date):
         return self.filter(created_at__date=date)
@@ -43,6 +49,14 @@ class Transaction(models.Model):
         null=True,
         verbose_name="Чек (изображение)",
     )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="transactions",
+        verbose_name="Владелец",
+        null=True,
+        blank=True,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     is_archived = models.BooleanField(default=False, verbose_name="В архиве")
 
@@ -59,3 +73,4 @@ class Transaction(models.Model):
         verbose_name = "Транзакция"
         verbose_name_plural = "Транзакции"
         ordering = ["-created_at"]
+        permissions = [("archive_transaction", "Может архивировать расходы в админ-панели")]

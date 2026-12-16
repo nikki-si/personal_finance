@@ -1,10 +1,13 @@
 from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from transactions.views import transaction_receipt
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("users/", include("users.urls")),
+    path("media/<path:receipt_path>", transaction_receipt, name="receipt"),
     path("", include("homepage.urls")),
     path("transactions/", include("transactions.urls")),
     path("stats/", include("stats.urls")),
@@ -16,4 +19,3 @@ if settings.DEBUG:
     urlpatterns += [
         path("__debug__/", include("debug_toolbar.urls")),
     ]
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
