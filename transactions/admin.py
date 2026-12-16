@@ -29,7 +29,7 @@ class TransactionAdmin(admin.ModelAdmin):
     list_display_links = ("id",)
     list_editable = ("amount",)
     readonly_fields = ("id", "created_at")
-    list_filter = ("category", "created_at")
+    list_filter = ("category", "created_at", "is_archived")
     search_fields = ("description", "category__name")
     list_select_related = ("category",)
     date_hierarchy = "created_at"

@@ -1,58 +1,94 @@
-from django.core.paginator import Paginator
-from django.db.models import Sum, Count, Avg, Max, Min, Q
+from django.db.models import Avg, Count, Max, Min, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse, reverse_lazy
+from django.views.decorators.http import require_http_methods
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from finance_site.mixins import DataMixin
 
-from .forms import TransactionForm
-
+from .forms import TransactionFilterForm, TransactionForm
 from .models import Category, Transaction
 
 
-def transaction_list(request):
-    transactions = Transaction.objects.select_related("category")
-
-    # Поиск по описанию/категории
-    q = request.GET.get("q", "").strip()
-    if q:
-        transactions = transactions.filter(
-            Q(description__icontains=q) | Q(category__name__icontains=q)
-        )
-
-    # Фильтр по категории
-    category_id = request.GET.get("category", "").strip()
-    if category_id.isdigit():
-        transactions = transactions.filter(category_id=int(category_id))
-
-    # Сортировка
-    sort_map = {
+class TransactionListView(DataMixin, ListView):
+    model = Transaction
+    title_page = "Транзакции"
+    paginate_by = DataMixin.paginate_by
+    sort_fields = {
         "date": "-created_at",
         "amount": "-amount",
         "category": "category__name",
     }
-    sort = request.GET.get("sort", "date")
-    transactions = transactions.order_by(sort_map.get(sort, "-created_at"), "id")
 
-    # Пагинация
-    paginator = Paginator(transactions, 5)
-    page_obj = paginator.get_page(request.GET.get("page"))
+    def get_queryset(self):
+        self.filters = TransactionFilterForm(self.request.GET)
+        self.filters.is_valid()
+        filters = self.filters.cleaned_data
+        queryset = Transaction.objects.active().select_related("category")
 
-    context = {
-        "page_obj": page_obj,
-        "categories": Category.objects.order_by("name"),
-        "q": q,
-        "selected_category": category_id,
-        "sort": sort,
-    }
-    return render(request, "transactions/transaction_list.html", context)
+        if query := filters.get("q"):
+            queryset = queryset.filter(
+                Q(description__icontains=query) | Q(category__name__icontains=query)
+            )
+        if category := filters.get("category"):
+            queryset = queryset.filter(category_id=category)
+        if date := filters.get("date"):
+            queryset = queryset.created_on(date)
+
+        ordering = self.sort_fields.get(filters.get("sort"), self.sort_fields["date"])
+        return queryset.order_by(ordering, "pk")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update(
+            filters=self.filters,
+            categories=Category.objects.all(),
+            q=self.filters.cleaned_data.get("q", ""),
+            selected_category=self.filters.cleaned_data.get("category"),
+            selected_date=self.request.GET.get("date", ""),
+            sort=self.filters.cleaned_data.get("sort") or "date",
+            total_count=context["paginator"].count,
+        )
+        return context
 
 
-def transaction_detail(request, pk):
-    transaction = get_object_or_404(
-        Transaction.objects.select_related("category"), pk=pk
-    )
+class TransactionDetailView(DataMixin, DetailView):
+    queryset = Transaction.objects.active().select_related("category")
+    title_page = "Транзакция"
+
+    def get_title(self):
+        return f"{self.title_page} №{self.object.pk}"
+
+
+class TransactionCreateView(DataMixin, CreateView):
+    form_class = TransactionForm
+    template_name = "transactions/transaction_form.html"
+    title_page = "Новая транзакция"
+    success_url = reverse_lazy("transactions:list")
+
+
+class TransactionUpdateView(DataMixin, UpdateView):
+    queryset = Transaction.objects.active()
+    form_class = TransactionForm
+    template_name = "transactions/transaction_form.html"
+    title_page = "Редактирование транзакции"
+
+    def get_title(self):
+        return f"{self.title_page} №{self.object.pk}"
+
+    def get_success_url(self):
+        return reverse("transactions:detail", args=[self.object.pk])
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def transaction_delete(request, pk):
+    transaction = get_object_or_404(Transaction.objects.active(), pk=pk)
+    if request.method == "POST":
+        transaction.archive()
+        return redirect("transactions:list")
     return render(
         request,
-        "transactions/transaction_detail.html",
+        "transactions/transaction_confirm_delete.html",
         {"transaction": transaction},
     )
 
@@ -62,7 +98,7 @@ def transaction_by_category(request):
     transactions = Transaction.objects.none()
     if category_name:
         transactions = (
-            Transaction.objects.select_related("category")
+            Transaction.objects.active().select_related("category")
             .filter(category__name__iexact=category_name)
             .order_by("-amount")
         )
@@ -84,7 +120,7 @@ def transaction_over(request):
             error = "Введите корректное число."
         else:
             transactions = (
-                Transaction.objects.select_related("category")
+                Transaction.objects.active().select_related("category")
                 .filter(amount__gt=amount_value)
                 .order_by("-amount")
             )
@@ -97,7 +133,7 @@ def transaction_over(request):
 
 def transaction_top(request):
     transactions = (
-        Transaction.objects.select_related("category")
+        Transaction.objects.active().select_related("category")
         .order_by("-amount")[:5]
     )
     return render(
@@ -106,7 +142,7 @@ def transaction_top(request):
 
 
 def statistics_view(request):
-    summary = Transaction.objects.aggregate(
+    summary = Transaction.objects.active().aggregate(
         total_count=Count("id"),
         total_amount=Sum("amount"),
         avg_amount=Avg("amount"),
@@ -115,8 +151,8 @@ def statistics_view(request):
     )
     # Суммы по категориям через annotate
     categories = Category.objects.annotate(
-        total=Sum("transactions__amount"),
-        count=Count("transactions"),
+        total=Sum("transactions__amount", filter=Q(transactions__is_archived=False)),
+        count=Count("transactions", filter=Q(transactions__is_archived=False)),
     ).order_by("-total")
 
     return render(
@@ -128,7 +164,9 @@ def statistics_view(request):
 
 def expensive_categories(request):
     categories = (
-        Category.objects.annotate(total=Sum("transactions__amount"))
+        Category.objects.annotate(
+            total=Sum("transactions__amount", filter=Q(transactions__is_archived=False))
+        )
         .filter(total__gt=500)
         .order_by("-total")
     )
@@ -136,47 +174,4 @@ def expensive_categories(request):
         request,
         "stats/expensive_categories.html",
         {"categories": categories},
-    )
-
-
-def transaction_create(request):
-    if request.method == "POST":
-        form = TransactionForm(request.POST, request.FILES)
-        if form.is_valid():
-            form.save()
-            return redirect("transactions:list")
-    else:
-        form = TransactionForm()
-    return render(
-        request,
-        "transactions/transaction_form.html",
-        {"form": form, "title": "Новая транзакция"},
-    )
-
-
-def transaction_update(request, pk):
-    transaction = get_object_or_404(Transaction, pk=pk)
-    if request.method == "POST":
-        form = TransactionForm(request.POST, request.FILES, instance=transaction)
-        if form.is_valid():
-            form.save()
-            return redirect("transactions:detail", pk=transaction.pk)
-    else:
-        form = TransactionForm(instance=transaction)
-    return render(
-        request,
-        "transactions/transaction_form.html",
-        {"form": form, "title": f"Редактирование #{transaction.pk}"},
-    )
-
-
-def transaction_delete(request, pk):
-    transaction = get_object_or_404(Transaction, pk=pk)
-    if request.method == "POST":
-        transaction.delete()
-        return redirect("transactions:list")
-    return render(
-        request,
-        "transactions/transaction_confirm_delete.html",
-        {"transaction": transaction},
     )

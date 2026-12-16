@@ -1,12 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Транзакция №{{ transaction.id }} — Личные финансы{% endblock %}
 
 {% block content %}
 
 <div class="card">
     <div class="card-body">
-        <h1 class="card-title">Транзакция №{{ transaction.id }}</h1>
+        <h1 class="card-title">{{ title }}</h1>
         <p class="card-text"><strong>Сумма:</strong> {{ transaction.amount }} руб.</p>
         <p class="card-text"><strong>Категория:</strong> {{ transaction.category.name }}</p>
         <p class="card-text"><strong>Описание:</strong> {{ transaction.description|default:"—" }}</p>
@@ -19,7 +18,7 @@
         Редактировать
     </a>
     <a href="{% url 'transactions:delete' transaction.pk %}" class="btn btn-danger">
-        Удалить
+        В архив
     </a>
     <a href="{% url 'transactions:list' %}" class="btn btn-outline-secondary">
         ← к списку

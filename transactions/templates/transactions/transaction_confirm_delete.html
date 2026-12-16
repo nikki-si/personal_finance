@@ -1,9 +1,9 @@
 {% extends "base.html" %}
 
-{% block title %}Удаление транзакции{% endblock %}
+{% block title %}Архивирование транзакции{% endblock %}
 
 {% block content %}
-<h1>Удалить транзакцию №{{ transaction.pk }}?</h1>
+<h1>Перенести в архив транзакцию №{{ transaction.pk }}?</h1>
 
 <div class="card mb-3">
     <div class="card-body">
@@ -15,7 +15,7 @@
 
 <form method="post">
     {% csrf_token %}
-    <button type="submit" class="btn btn-danger">Удалить</button>
+    <button type="submit" class="btn btn-danger">В архив</button>
     <a href="{% url 'transactions:detail' transaction.pk %}" class="btn btn-secondary">Отмена</a>
 </form>
 {% endblock %}

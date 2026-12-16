@@ -13,6 +13,17 @@ class Category(models.Model):
         ordering = ["name"]
 
 
+class TransactionQuerySet(models.QuerySet):
+    def active(self):
+        return self.filter(is_archived=False)
+
+    def archived(self):
+        return self.filter(is_archived=True)
+
+    def created_on(self, date):
+        return self.filter(created_at__date=date)
+
+
 class Transaction(models.Model):
     amount = models.DecimalField(
         max_digits=10, decimal_places=2, verbose_name="Сумма"
@@ -33,6 +44,13 @@ class Transaction(models.Model):
         verbose_name="Чек (изображение)",
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    is_archived = models.BooleanField(default=False, verbose_name="В архиве")
+
+    objects = TransactionQuerySet.as_manager()
+
+    def archive(self):
+        self.is_archived = True
+        self.save(update_fields=["is_archived"])
 
     def __str__(self):
         return f"{self.category.name}: {self.amount} руб."

@@ -27,3 +27,10 @@ class TransactionForm(forms.ModelForm):
         if amount <= 0:
             raise forms.ValidationError("Сумма должна быть больше нуля.")
         return amount
+
+
+class TransactionFilterForm(forms.Form):
+    q = forms.CharField(required=False)
+    category = forms.IntegerField(required=False, min_value=1)
+    date = forms.DateField(required=False, input_formats=["%Y-%m-%d"])
+    sort = forms.CharField(required=False)
