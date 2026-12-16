@@ -1,3 +1,5 @@
+from decimal import Decimal, InvalidOperation
+
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Avg, Count, Max, Min, Q, Sum
@@ -144,8 +146,10 @@ def transaction_over(request):
     error = None
     if amount:
         try:
-            amount_value = float(amount)
-        except ValueError:
+            amount_value = Decimal(amount)
+            if not amount_value.is_finite():
+                raise InvalidOperation
+        except InvalidOperation:
             error = "Введите корректное число."
         else:
             transactions = (
@@ -188,12 +192,15 @@ def statistics_view(request):
 
 
 def category_totals(user):
-    if not user.is_authenticated:
-        return Category.objects.none()
-    return Category.objects.filter(
-        transactions__owner=user,
-        transactions__is_archived=False,
-    ).annotate(
+    categories = Category.objects.all()
+    if user.is_authenticated:
+        categories = categories.filter(
+            transactions__owner=user,
+            transactions__is_archived=False,
+        )
+    else:
+        categories = categories.none()
+    return categories.annotate(
         total=Sum("transactions__amount"),
         count=Count("transactions"),
     ).order_by("-total", "pk")

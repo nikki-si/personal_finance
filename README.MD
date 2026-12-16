@@ -109,3 +109,20 @@ python manage.py migrate
 `python manage.py assign_legacy_transactions ЛОГИН`.
 Для импорта из SQLite укажите владельца в
 `python manage.py import_from_sqlite --owner ЛОГИН`.
+
+## ПР15. Автоматизированное тестирование
+
+После установки зависимостей из `requirements.txt` выполните:
+
+```bash
+python manage.py check
+python manage.py makemigrations --check --dry-run
+pytest -v
+pytest transactions/tests -v
+pytest -k 'foreign or password_reset' -v
+pytest transactions/tests/test_views.py::test_list_paginates_and_preserves_filters -v
+```
+
+Модуль настроек задаёт `pytest.ini`. Общие фикстуры в `conftest.py` создают
+пользователей, категории и расходы для отдельных тестов. Django создаёт тестовую
+базу. Тестовые письма и чеки записываются во временные каталоги pytest.

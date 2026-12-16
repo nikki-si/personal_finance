@@ -1,5 +1,6 @@
 Django==5.2.*
 django-debug-toolbar>=6,<7
 pytest
+pytest-django
 flake8
 Pillow
